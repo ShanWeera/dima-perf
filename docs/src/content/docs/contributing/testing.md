@@ -24,8 +24,9 @@ inputs. Every number must agree within a relative $10^{-13}$ (so a zero must be 
 and everything else — labels, k-mers, motif classes, methods, region membership — must be
 identical. The test alignments are small: synthetic ones (with gaps, ambiguity codes, lower case
 and wrapped lines, one with low-support positions), the golden `tiny` input (positions without
-support, with low support and with an Index tie) and the MERS-CoV spike sample, all with
-similarity-weighted entropy. There the two agree to $2.6 \times 10^{-15}$ at worst for the
+support, with low support and with an Index tie), also with Windows (CRLF) line endings and a
+four-character first header (a file DiMA 1.0.0 to 1.2.0 refused), and the MERS-CoV spike sample,
+all with similarity-weighted entropy. There the two agree to $2.6 \times 10^{-15}$ at worst for the
 entropies and $6 \times 10^{-15}$ for similarity-weighted entropy. At millions of sequences per
 position the library's own rounding is larger, so differences up to $6 \times 10^{-11}$ (for
 similarity-weighted entropy $9.7 \times 10^{-10}$) are expected there (see
