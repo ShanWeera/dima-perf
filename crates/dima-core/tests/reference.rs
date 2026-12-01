@@ -144,9 +144,25 @@ fn cases() -> Vec<Case> {
         });
     }
     // Positions without support, with low support and with an Index tie (the golden `tiny`).
+    let tiny = std::fs::read_to_string(root().join("tests/golden/tiny/input.fasta")).unwrap();
     v.push(Case {
         name: "tiny".into(),
-        fasta: std::fs::read(root().join("tests/golden/tiny/input.fasta")).unwrap(),
+        fasta: tiny.clone().into_bytes(),
+        alphabet: Alphabet::Protein,
+        k: 3,
+        threshold: 4,
+        header: false,
+        hcs: "70",
+    });
+    // The same with Windows (CRLF) line endings and a four-character first header, whose
+    // carriage return is the file's sixth byte (1.0.0 to 1.2.0 refused it as classic Mac OS
+    // text).
+    let (_, records) = tiny.split_once('\n').unwrap();
+    v.push(Case {
+        name: "tiny-crlf".into(),
+        fasta: format!(">HXB2\n{records}")
+            .replace('\n', "\r\n")
+            .into_bytes(),
         alphabet: Alphabet::Protein,
         k: 3,
         threshold: 4,

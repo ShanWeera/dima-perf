@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). The
 "Methodology" group lists every change that can alter a result, with the sources behind it.
 
+## [1.2.1] - 2026-12-01
+
+No result changes: every input that 1.2.0 read gives the same values; only the version recorded
+in the outputs differs. Some files with Windows line endings that 1.0.0 to 1.2.0 refused by
+mistake are now read (see "Fixed").
+
+### Fixed
+
+- An uncompressed FASTA file with Windows (CRLF) line endings was refused when the carriage
+  return that ends its first header line was the file's sixth byte: a file that starts with a
+  four-character header such as `>HXB2`, or with a shorter one after blank lines or a
+  byte-order mark. It was refused from a file, a pipe or standard input, on the command line and
+  in the desktop app, with `record 1 (line 1, byte 5): carriage return inside a header line` and
+  a hint about classic Mac OS line endings (CR only); a compressed copy was read. The check for
+  those line endings judged the first line by the bytes that one read had returned, and a read
+  can stop between the carriage return and the line feed (the first reads return only the six
+  bytes the format check looked at). It now reads the first line up to its line feed, the end
+  of the file or 64 KiB, and never takes a carriage return for a classic Mac OS line ending
+  while a line feed may still follow it. The fault dates from 1.0.0. Troubleshooting describes
+  the old message, and how to read such a file with an earlier version.
+- A file with classic Mac OS line endings (CR only) is now refused after reading at most 64 KiB
+  of its first line, as intended. When its first carriage return was not among its first six
+  bytes (for example, a first header of five characters or more), the whole file was read into
+  memory, as one line, before it was refused. The message and its location are unchanged. The
+  hint no longer depends on the length of the first header either: a first line without a line
+  feed always gets the hint about classic Mac OS line endings (a file that is a single header
+  line ending in a carriage return got `the sequence is empty` instead when its header was
+  long), and a stray carriage return in a first line that ends in a line feed gets the hint of
+  the header check.
+
 ## [1.2.0] - 2026-11-27
 
 No computed value changes: the same inputs and options give the same entropies, incidences,

@@ -224,8 +224,9 @@ impl<'a> Run<'a> {
     }
 
     /// Opens the input on a thread of its own (D96): opening reads the first bytes (to
-    /// recognise the compression, a byte-order mark and leading blank lines), and a pipe or
-    /// FIFO with no bytes yet would block a cancellation until the grace period ends the
+    /// recognise the compression, a byte-order mark and leading blank lines) and the first
+    /// record's line (for classic Mac OS line endings), and a pipe or FIFO with no bytes yet
+    /// would block a cancellation until the grace period ends the
     /// process without its closing message or run report. Waiting here notices it within
     /// [`CANCEL_POLL`]; a thread blocked on an idle pipe is left behind, as the reader is.
     fn open_input(&self, thread_start: Option<&Hook>) -> Result<input::Opened> {

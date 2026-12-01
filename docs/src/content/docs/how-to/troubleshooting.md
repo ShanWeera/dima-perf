@@ -315,6 +315,14 @@ for example `gzip -dc NAME.gz | gzip > fixed.gz`.
 line endings (CR only): convert them with `tr '\r' '\n' < in.fasta > out.fasta`. Elsewhere, a
 header holds a stray carriage return: remove it, for example with `tr -d '\r'`.
 
+DiMA 1.0.0 to 1.2.0 also gave this message, wrongly, for some uncompressed files with Windows
+(CRLF) line endings: those whose sixth byte is the carriage return that ends the first header
+line, such as a file that starts with a four-character header like `>HXB2` (or a shorter one
+after blank lines or a byte-order mark). The message named byte 5, and its hint spoke of
+classic Mac OS line endings. DiMA 1.2.1 and later read these files. With an earlier version,
+convert the file to Unix (LF) line endings first, `tr -d '\r' < in.fasta > out.fasta`; line
+endings change none of the computed values (see [Reading alignments](/explanation/input/)).
+
 **`… headers do not have the … fields of the header format`** — with `--header-format`, every
 header must have exactly the named number of `|`-separated fields. When every checked header
 differs, the format itself is probably wrong: compare it with a header (`head -n 1`). Otherwise

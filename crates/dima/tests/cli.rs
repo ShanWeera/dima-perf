@@ -353,6 +353,46 @@ fn standard_input_gives_the_same_results() {
     assert_eq!(r["query_name"], "Unknown Protein");
 }
 
+/// Windows (CRLF) line endings with a four-character first header, whose carriage return is the
+/// file's sixth byte: 1.0.0 to 1.2.0 refused the file as classic Mac OS text ("carriage return
+/// inside a header line"). It gives the results of its LF copy, from a file and from standard
+/// input.
+#[test]
+fn windows_line_endings_with_a_four_character_first_header() {
+    let d = tmp();
+    let text = std::fs::read_to_string(tiny()).unwrap();
+    let (_, records) = text.split_once('\n').unwrap();
+    let lf = format!(">HXB2\n{records}");
+    std::fs::write(d.path().join("lf.fasta"), &lf).unwrap();
+    std::fs::write(d.path().join("crlf.fasta"), lf.replace('\n', "\r\n")).unwrap();
+    let table = |name: &str, stdin: bool| -> Vec<u8> {
+        let mut c = dima();
+        c.args([
+            "analyze",
+            "-O",
+            "tsv",
+            "--table",
+            "positions",
+            "-o",
+            "-",
+            "-q",
+        ])
+        .args(TINY);
+        if stdin {
+            c.stdin(std::fs::File::open(d.path().join(name)).unwrap());
+        } else {
+            c.args(["-i", name]);
+        }
+        let o = c.current_dir(d.path()).output().unwrap();
+        assert_eq!(code(&o), 0, "{name}, stdin {stdin}: {}", stderr(&o));
+        o.stdout
+    };
+    let expected = table("lf.fasta", false);
+    assert!(!expected.is_empty());
+    assert_eq!(table("crlf.fasta", false), expected);
+    assert_eq!(table("crlf.fasta", true), expected);
+}
+
 #[test]
 fn outputs_formats_and_compression() {
     let d = tmp();

@@ -372,10 +372,13 @@ struct TextStart {
 /// lines are. A line whose first other byte follows white space (an indented `>`, a stray or
 /// classic Mac OS carriage return) is refused here with its location.
 ///
-/// Text with classic Mac OS line endings (CR only) is refused here too, from the text already
-/// read (up to 64 KiB; never waiting for more, so a pipe that is still being written never
-/// blocks the caller): the parser would otherwise hold the whole file as one line before finding
-/// the CR.
+/// Text with classic Mac OS line endings (CR only) is refused here too, from the first record's
+/// line (up to `CR_ONLY_PEEK` bytes of it): the parser would otherwise hold the whole file as one
+/// line before finding the CR. That line is read up to its line feed, the end of the text or
+/// `CR_ONLY_PEEK` bytes, however few bytes each read returns (`read_first_line`), and a carriage
+/// return that may still be followed by its line feed is never taken for one (`cr_only_offset`).
+/// The parser reads the same line next, so a pipe that is still being written is never waited
+/// on for longer than the parser would wait.
 fn skip_blank_lines(
     mut stream: Box<dyn Read + Send>,
     source: &Source,
@@ -437,20 +440,11 @@ fn skip_blank_lines(
         i += 1;
     }
     let mut rest = buf.split_off(i);
-    // The first read can be only the few bytes the format check looked at: without a line feed
-    // so far, read once more (what is available, not until 64 KiB).
-    if !ended && rest.len() < CR_ONLY_PEEK && memchr::memchr(b'\n', &rest).is_none() {
-        let before = rest.len();
-        rest.resize(CR_ONLY_PEEK, 0);
-        let n = loop {
-            match stream.read(&mut rest[before..]) {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                r => break r.map_err(|e| map_stream_error(e, source, Some(compression)))?,
-            }
-        };
-        rest.truncate(before + n);
+    if !ended {
+        ended = read_first_line(&mut stream, &mut rest)
+            .map_err(|e| map_stream_error(e, source, Some(compression)))?;
     }
-    if let (None, Some(cr)) = (memchr::memchr(b'\n', &rest), memchr::memchr(b'\r', &rest)) {
+    if let Some(cr) = cr_only_offset(&rest, ended) {
         return Err(DimaError::input_format(
             Location::new(source.display_name())
                 .record(1)
@@ -528,6 +522,48 @@ fn start_hint(found: u8, next: Option<u8>) -> &'static str {
 
 /// How much of the text is examined for classic Mac OS line endings.
 const CR_ONLY_PEEK: usize = 1 << 16;
+
+/// Reads into `line`, which holds the start of the first record's line, until it holds a line
+/// feed or `CR_ONLY_PEEK` bytes, or the text ends; returns `true` if it ended. A single read is
+/// not enough: it can stop anywhere, even between the CR and the LF of a CR LF (the first reads
+/// can return only the few bytes the format check looked at).
+fn read_first_line(r: &mut impl Read, line: &mut Vec<u8>) -> io::Result<bool> {
+    if line.len() >= CR_ONLY_PEEK || memchr::memchr(b'\n', line).is_some() {
+        return Ok(false);
+    }
+    let mut filled = line.len();
+    line.resize(CR_ONLY_PEEK, 0);
+    let ended = loop {
+        match r.read(&mut line[filled..]) {
+            Ok(0) => break true,
+            Ok(n) => {
+                // Only the new bytes are searched, so tiny reads cost no more than large ones.
+                let feed = memchr::memchr(b'\n', &line[filled..filled + n]).is_some();
+                filled += n;
+                if feed || filled == CR_ONLY_PEEK {
+                    break false;
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    };
+    line.truncate(filled);
+    Ok(ended)
+}
+
+/// The offset of the carriage return that shows classic Mac OS line endings (CR only) in `line`,
+/// the start of the first record's line as `read_first_line` read it (`ended`: the text ends
+/// there): its first carriage return, when it holds no line feed. A carriage return that is the
+/// last byte read may still be followed by a line feed (CR LF), so it counts only where the text
+/// ends.
+fn cr_only_offset(line: &[u8], ended: bool) -> Option<usize> {
+    if memchr::memchr(b'\n', line).is_some() {
+        return None;
+    }
+    let cr = memchr::memchr(b'\r', line)?;
+    (cr + 1 < line.len() || ended).then_some(cr)
+}
 
 /// Turns an error raised while reading the text into a [`DimaError`]: stored-byte read errors
 /// are I/O errors; everything else is corrupt or truncated compressed data.
@@ -1282,6 +1318,16 @@ mod tests {
         );
         assert!(e.to_string().contains("record 3"), "{e}");
         assert!(e.hint().unwrap().contains("tr -d"), "{e}");
+        // A stray carriage return in a first line that ends in a line feed is the header
+        // check's, whatever the header's length.
+        for text in [
+            &b">a\rb\nACGT\n"[..],
+            b">ab\rcd\nACGT\n",
+            b">abcdefgh\rij\nACGT\n",
+        ] {
+            let e = check(text, "carriage return inside a header");
+            assert!(e.hint().unwrap().contains("probably uses"), "{e}");
+        }
         let e = check(b">a\x00b\nACGT\n", "NUL byte in a header");
         assert!(e.to_string().contains("record 1"), "{e}");
         let e = check(b" \n\tx\n>a\nACGT\n", "found 'x'");
@@ -1402,7 +1448,8 @@ mod tests {
         let e = read_all(&Source::Path(p)).err().unwrap();
         assert!(e.to_string().contains("line 2"), "{e}");
         assert!(e.hint().unwrap().contains("classic Mac OS"), "{e}");
-        // Classic Mac OS line endings are found at the start, not after the whole file.
+        // Classic Mac OS line endings are found at the start, not after the whole file: the
+        // parser, which would find them only there, words its hint differently.
         for (start, at) in [
             (&b"\xEF\xBB\xBF\n>a\r"[..], "record 1 (line 2, byte 6)"),
             (b">MERS_spike|Camel\r", "record 1 (line 1, byte 17)"),
@@ -1412,7 +1459,193 @@ mod tests {
             let (_d, p) = tmp(&mac, "mac.fa");
             let e = read_all(&Source::Path(p)).err().unwrap();
             assert!(e.to_string().contains(at), "{e}");
-            assert!(e.hint().unwrap().contains("classic Mac OS"), "{e}");
+            assert_eq!(e.hint(), Some(CR_ONLY_HINT), "{e}");
+        }
+    }
+
+    /// Hands out `data` in reads of at most `chunk` bytes, as a pipe written in small pieces can.
+    struct Trickle {
+        data: Cursor<Vec<u8>>,
+        chunk: usize,
+    }
+
+    impl Read for Trickle {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = buf.len().min(self.chunk);
+            self.data.read(&mut buf[..n])
+        }
+    }
+
+    fn trickle(data: &[u8], chunk: usize) -> Box<dyn Read + Send> {
+        Box::new(Trickle {
+            data: Cursor::new(data.to_vec()),
+            chunk,
+        })
+    }
+
+    /// `>HXB2\r\n…` with a first header of `len` characters (1 to 8) and Windows line endings.
+    fn crlf_text(len: usize) -> Vec<u8> {
+        let mut text = vec![b'>'];
+        text.extend_from_slice(&b"HXB2LAIX"[..len]);
+        text.extend_from_slice(b"\r\nMKTAYIAKQR\r\n>seq2\r\nMKTAYIAKQR\r\n");
+        text
+    }
+
+    #[test]
+    fn a_carriage_return_counts_as_cr_only_once_it_cannot_end_a_cr_lf() {
+        for (line, ended, cr) in [
+            (&b">a\r\nAC"[..], false, None),
+            // The last byte read: its line feed may follow, unless the text ends there.
+            (b">HXB2\r", false, None),
+            (b">HXB2\r", true, Some(5)),
+            (b">HXB2\rMK", false, Some(5)),
+            (b">a\r\r", false, Some(2)),
+            // A line feed: the line is the parser's (a stray carriage return is its error).
+            (b">a\rb\n", false, None),
+            (b">HXB2", true, None),
+            (b"", true, None),
+        ] {
+            assert_eq!(
+                cr_only_offset(line, ended),
+                cr,
+                "{:?}, ended {ended}",
+                String::from_utf8_lossy(line)
+            );
+        }
+    }
+
+    #[test]
+    fn windows_line_endings_whatever_the_sizes_of_the_reads() {
+        // Every first header of 1 to 8 characters, at the start or after blank lines, read in
+        // pieces of every size: wherever a read stops (right after the header's carriage
+        // return, as the format check's six bytes did for `>HXB2\r`), the text passes unchanged.
+        for blank in [&b""[..], b"\n", b"\r\n", b" \t\n"] {
+            for len in 1..=8 {
+                let text = [blank, &crlf_text(len)].concat();
+                for chunk in 1..=text.len() {
+                    let what = format!(
+                        "blank '{}', header of {len}, reads of {chunk}",
+                        blank.escape_ascii()
+                    );
+                    let (mut rest, start) = skip_blank_lines(
+                        trickle(&text, chunk),
+                        &Source::Stdin,
+                        Compression::None,
+                        0,
+                    )
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                    let mut passed = Vec::new();
+                    rest.read_to_end(&mut passed).unwrap();
+                    assert_eq!(passed, &text[blank.len()..], "{what}");
+                    let lines = blank.iter().filter(|&&b| b == b'\n').count() as u64;
+                    let bytes = blank.len() as u64;
+                    assert_eq!(start, TextStart { bytes, lines }, "{what}");
+                }
+            }
+        }
+        // A first line that fills the examined bytes with its carriage return as their last
+        // byte: its line feed is not read yet, so it is left to the parser.
+        let mut long = vec![b'>'];
+        long.resize(CR_ONLY_PEEK - 1, b'A');
+        long.extend_from_slice(b"\r\nMK\r\n");
+        for chunk in [7, CR_ONLY_PEEK] {
+            if let Err(e) =
+                skip_blank_lines(trickle(&long, chunk), &Source::Stdin, Compression::None, 0)
+            {
+                panic!("a line of {CR_ONLY_PEEK} bytes, reads of {chunk}: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn windows_line_endings_with_every_short_first_header() {
+        // Through the whole reader (the format check's six bytes, the byte-order mark check's
+        // four, the buffer): 1.2.0 refused each text whose sixth byte is the first header's
+        // carriage return (`>HXB2`, or `>H` after a byte-order mark).
+        for blank in [&b""[..], b"\xEF\xBB\xBF", b"\n", b"\r\n", b"\n\n"] {
+            for len in 1..=8 {
+                let (_d, p) = tmp(&[blank, &crlf_text(len)].concat(), "crlf.fa");
+                let (records, _) = read_all(&Source::Path(p)).unwrap_or_else(|e| {
+                    panic!("blank '{}', header of {len}: {e}", blank.escape_ascii())
+                });
+                let heads: Vec<&[u8]> = records.iter().map(|r| &r.0[..]).collect();
+                assert_eq!(heads, [&b"HXB2LAIX"[..len], b"seq2"]);
+                assert_eq!(records[0].1, b"MKTAYIAKQR\r\n");
+            }
+        }
+    }
+
+    /// `start`, then `ACGT\r` without end, in reads of at most `chunk` bytes; a read past the
+    /// examined bytes (`CR_ONLY_PEEK` from the `>`) fails the test.
+    struct EndlessMac {
+        start: &'static [u8],
+        chunk: usize,
+        given: usize,
+    }
+
+    impl Read for EndlessMac {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let record = memchr::memchr(b'>', self.start).unwrap();
+            assert!(
+                self.given < record + CR_ONLY_PEEK,
+                "read past the examined bytes"
+            );
+            let n = buf.len().min(self.chunk);
+            for (i, b) in buf[..n].iter_mut().enumerate() {
+                let p = self.given + i;
+                *b = self
+                    .start
+                    .get(p)
+                    .copied()
+                    .unwrap_or_else(|| b"ACGT\r"[(p - self.start.len()) % 5]);
+            }
+            self.given += n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn classic_mac_os_line_endings_are_refused_from_the_first_line() {
+        // An endless text: refused from at most `CR_ONLY_PEEK` bytes, whatever the reads.
+        for (start, at) in [
+            (&b">a\r"[..], "record 1 (line 1, byte 2)"),
+            (b">HXB2\r", "record 1 (line 1, byte 5)"),
+            (b">MERS_spike|Camel\r", "record 1 (line 1, byte 17)"),
+            (b"\n \n>HXB2\r", "record 1 (line 3, byte 8)"),
+        ] {
+            for chunk in [1, 3, 6, 4096, CR_ONLY_PEEK] {
+                let stream = Box::new(EndlessMac {
+                    start,
+                    chunk,
+                    given: 0,
+                });
+                let e = skip_blank_lines(stream, &Source::Stdin, Compression::None, 0)
+                    .err()
+                    .unwrap_or_else(|| {
+                        panic!("'{}', reads of {chunk}: not refused", start.escape_ascii())
+                    });
+                assert!(e.to_string().contains(at), "{e}");
+                assert!(
+                    e.to_string()
+                        .ends_with("carriage return inside a header line"),
+                    "{e}"
+                );
+                assert_eq!(e.hint(), Some(CR_ONLY_HINT), "{e}");
+            }
+        }
+        // Through the whole reader, with every short first header: refused at the first
+        // carriage return, also when the file ends right after it.
+        for len in 1..=8 {
+            let mut mac = crlf_text(len)[..=len + 1].to_vec();
+            let short = mac.clone();
+            mac.extend(b"ACGT\r".repeat(20_000));
+            for text in [mac, short] {
+                let (_d, p) = tmp(&text, "mac.fa");
+                let e = read_all(&Source::Path(p)).err().unwrap();
+                let at = format!("record 1 (line 1, byte {})", len + 1);
+                assert!(e.to_string().contains(&at), "{e}");
+                assert_eq!(e.hint(), Some(CR_ONLY_HINT), "{e}");
+            }
         }
     }
 
@@ -1540,9 +1773,9 @@ mod tests {
         );
     }
 
+    /// Reads `data` through a named pipe written `chunk` bytes at a time.
     #[cfg(unix)]
-    #[test]
-    fn fifo_input() {
+    fn read_fifo(data: &[u8], chunk: usize) -> (TestRecords, InputInfo) {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("pipe");
         let status = std::process::Command::new("mkfifo")
@@ -1551,23 +1784,38 @@ mod tests {
             .unwrap();
         assert!(status.success());
         let writer_path = p.clone();
-        let data = gzip(FASTA);
-        let expected = sha(&data);
+        let data = data.to_vec();
         let t = thread::spawn(move || {
             let mut f = std::fs::OpenOptions::new()
                 .write(true)
                 .open(writer_path)
                 .unwrap();
-            // Short writes exercise the sniffing loop on pipes.
-            for chunk in data.chunks(3) {
-                f.write_all(chunk).unwrap();
+            for piece in data.chunks(chunk) {
+                f.write_all(piece).unwrap();
                 f.flush().unwrap();
             }
         });
-        let (records, info) = read_all(&Source::Path(p)).unwrap();
+        let read = read_all(&Source::Path(p)).unwrap();
         t.join().unwrap();
+        read
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fifo_input() {
+        // Short writes exercise the sniffing loop on pipes.
+        let data = gzip(FASTA);
+        let (records, info) = read_fifo(&data, 3);
         assert_eq!(records.len(), 3);
-        assert_eq!(info.checksum.value, expected);
+        assert_eq!(info.checksum.value, sha(&data));
         assert_eq!(info.compression, Compression::Gzip);
+        // Windows line endings written a byte at a time: the first header's line feed comes
+        // after its carriage return has been read.
+        let text = crlf_text(4);
+        let (records, info) = read_fifo(&text, 1);
+        let heads: Vec<&[u8]> = records.iter().map(|r| &r.0[..]).collect();
+        assert_eq!(heads, [&b"HXB2"[..], b"seq2"]);
+        assert_eq!(info.checksum.value, sha(&text));
+        assert_eq!(info.compression, Compression::None);
     }
 }

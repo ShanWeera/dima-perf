@@ -148,7 +148,7 @@ evidence used instead.
 | Standards are labelled by the designation their publisher gives them (`RFC 8259`, `UAX #15`, `WCAG 2.2`), without a year, and DiMA's reference lists start their entries with it; each cites the dated version that DiMA follows | RFCs are cited by their numbers [@rfc7322, Section 3.5] [standard], and the W3C and the Unicode Consortium document the same short forms. Designations are unique and searchable, and need no year letters. **Gap:** articles in bioinformatics journals mostly cite standards by their editors' names; no study compares how readers recognise either form. |
 | WCAG 2.2 AA, checked on every page by automated scans in both themes; formulas carry MathML for screen readers | [@wcag22] [standard]. |
 | No analytics, trackers or advertising | Readers' privacy. **Gap:** a principle, not a cited finding. |
-| The version picker in the header of every page names the exact release the pages describe (`v1.2.0`), or `latest` for the development version, also in the offline archive where the list of versions cannot load | A reader can tell at a glance whether the page describes the dima they installed. |
+| The version picker in the header of every page names the exact release the pages describe (`v1.2.1`), or `latest` for the development version, also in the offline archive where the list of versions cannot load | A reader can tell at a glance whether the page describes the dima they installed. |
 | A convention taken from a program's source code rather than a paper (Easel's alphabet guessing and symbol classes) is cited at a fixed commit, as a standard | The code at that commit is the definition; a moving branch could change under the citation. |
 
 ## Testing
