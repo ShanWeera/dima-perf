@@ -35,6 +35,13 @@ mistake are now read (see "Fixed").
   line ending in a carriage return got `the sequence is empty` instead when its header was
   long), and a stray carriage return in a first line that ends in a line feed gets the hint of
   the header check.
+- The x86_64 AppImage's launcher (`AppRun`, the program the AppImage starts first) can now be
+  run by every user, as the ARM64 AppImage's always could. From 1.0.0 to 1.2.0 it had mode
+  `rwxr--r--`, which only the file's owner can run. Running the AppImage yourself, as the
+  installation guide shows, was not affected; a copy that someone else unpacked or mounted,
+  keeping the AppImage's file modes, failed to start with `Permission denied`. Each release now
+  checks, inside every AppImage, that everyone can list every directory, read every file and run
+  every program.
 
 ## [1.2.0] - 2026-11-27
 
