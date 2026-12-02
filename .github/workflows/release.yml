@@ -512,8 +512,9 @@ jobs:
             --out-dir "$PWD/dist-raw"
           # The tools it ran are those seeded: had it looked for other names, it would have
           # downloaded more files.
-          [ "$(ls "$tools" | sort | tr '\n' ' ')" = \
-            "AppRun-$ARCH linuxdeploy-$ARCH.AppImage linuxdeploy-plugin-appimage.AppImage " ]
+          seeded=$(printf '%s\n' "AppRun-$ARCH" "linuxdeploy-$ARCH.AppImage" \
+            linuxdeploy-plugin-appimage.AppImage | sort)
+          [ "$(find "$tools" -mindepth 1 -printf '%f\n' | sort)" = "$seeded" ]
           mkdir -p dist
           mv dist-raw/*.AppImage "dist/DiMA-$VERSION-$ARCH.AppImage"
           # Everyone must be able to use the AppImage, whichever appimagetool made it: linuxdeploy
