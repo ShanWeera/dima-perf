@@ -311,9 +311,16 @@ for example `gzip -dc NAME.gz | gzip > fixed.gz`.
 **`the text is UTF-16 encoded`** / **`UTF-32 encoded`** — convert it, for example
 `iconv -f UTF-16 -t UTF-8 in.fasta > out.fasta` (or `-f UTF-32`).
 
-**`carriage return inside a header line`** — in the first line, the file uses classic Mac OS
-line endings (CR only): convert them with `tr '\r' '\n' < in.fasta > out.fasta`. Elsewhere, a
-header holds a stray carriage return: remove it, for example with `tr -d '\r'`.
+**`carriage return inside a header line`** — a header holds a stray carriage return (byte
+0x0D), for example from an identifier pasted from a Windows program. Remove it:
+`tr -d '\r' < in.fasta > out.fasta`. Do not turn it into a line break (`tr '\r' '\n'`): the
+rest of the header would become a sequence line, and if those pieces have the same length in
+every record the analysis would run on shifted positions. When the hint speaks of classic Mac OS
+line endings (CR only), the whole file uses them: convert them with
+`tr '\r' '\n' < in.fasta > out.fasta`.
+
+DiMA 1.0.0 to 1.2.1 gave the classic Mac OS hint, `tr '\r' '\n'`, for a stray carriage return
+in the first header too. Follow the advice above instead.
 
 DiMA 1.0.0 to 1.2.0 also gave this message, wrongly, for some uncompressed files with Windows
 (CRLF) line endings: those whose sixth byte is the carriage return that ends the first header

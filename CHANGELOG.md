@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). The
 "Methodology" group lists every change that can alter a result, with the sources behind it.
 
+## [1.2.2] - 2026-12-02
+
+No result changes: every input gives the same values as with 1.2.1; only the version recorded in
+the outputs differs.
+
+### Fixed
+
+- A stray carriage return (byte 0x0D) inside the first header line got the hint for classic
+  Mac OS line endings, which said to turn carriage returns into line feeds (`tr '\r' '\n'`).
+  Following it split the header: the rest of the header line became a sequence line, and when
+  those pieces had the same length in every record the analysis ran on shifted positions,
+  without a warning. The message `carriage return inside a header line` now always comes with
+  the hint to delete the stray carriage return (`tr -d '\r'`), as it already did for later
+  headers. A file with classic Mac OS line endings is recognised from its first line before any
+  header is checked (since 1.2.1) and keeps its own hint. Troubleshooting describes both.
+
+### Changed
+
+- The Linux AppImages are built with pinned tools. linuxdeploy and its AppImage plugin (which
+  carries appimagetool) are now checked against SHA-256 checksums before use, as the launcher
+  already was, and the plugin comes from its tagged build `1-alpha-20250213-1` instead of its
+  `continuous` build, which upstream rebuilds at least monthly. A release therefore builds from
+  known files, and a changed tool stops it instead of changing the packages.
+
 ## [1.2.1] - 2026-12-01
 
 No result changes: every input that 1.2.0 read gives the same values; only the version recorded

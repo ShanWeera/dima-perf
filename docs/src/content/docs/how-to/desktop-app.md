@@ -24,12 +24,12 @@ MERS-CoV spike protein sequences. They take a few minutes.
 
 1. **Install the app.** Download the package for your system from the release page and install
    it as [Install DiMA](/getting-started/install/#desktop-app) describes. On Windows, run
-   `DiMA-1.2.1-x86_64.msi`; if Microsoft Defender SmartScreen says "Windows protected your PC",
+   `DiMA-1.2.2-x86_64.msi`; if Microsoft Defender SmartScreen says "Windows protected your PC",
    choose **More info**, check that the app is DiMA, then **Run anyway**. On macOS, open the
    `.dmg` and drag DiMA to Applications; the install page gives the steps for the first launch.
 2. **Start DiMA**: from the Start menu (Windows), the Applications folder (macOS) or your
    desktop's app menu (the Linux `.deb`). The Linux AppImage and `.tar.gz` start from the file
-   itself (`./DiMA-1.2.1-x86_64.AppImage`, or `./dima-gui` in the unpacked folder). The app opens
+   itself (`./DiMA-1.2.2-x86_64.AppImage`, or `./dima-gui` in the unpacked folder). The app opens
    on the **Setup** screen. Starting it as `dima-gui FILE` opens nothing: the app ignores
    arguments, so open the file from the app (step 4).
 3. **Get the sample alignment.** Download
@@ -993,7 +993,7 @@ is the same size in both, and the figure carries:
 
 - the title *mers_spike_aa — Shannon entropy per k-mer position*;
 - the subtitle *191 sequences, k = 9, T = 100, estimator dima; 1345 of 1345 positions shown; DiMA
-  1.2.1*, with the estimator as the command line spells it (`chao-wang-jost`);
+  1.2.2*, with the estimator as the command line spells it (`chao-wang-jost`);
 - the value axis *Shannon entropy (bits)* (on screen *Entropy (bits)*) and the position axis
   *Position (alignment column of the k-mer start)*;
 - the legend and the eligible-mean line of the chart, with its value.
@@ -1112,7 +1112,7 @@ the maximum, possible only in a settings file edited by hand, is lowered to it; 
 30,000 × 640 px: *Exported figures are between 720 × 320 and 20000 × 20000 px; yours was changed to
 20000 × 640 px*. The corrected size is saved at once, so either note appears only once.
 
-**Help ▸ About DiMA…** gives the version (*DiMA desktop app 1.2.1*), the platform it was built for
+**Help ▸ About DiMA…** gives the version (*DiMA desktop app 1.2.2*), the platform it was built for
 (for example *Built for x86_64-unknown-linux-gnu*: 64-bit Linux on Intel or AMD processors), the
 links **Documentation** (these pages, for this version of DiMA) and **Source code**, and the method
 it implements (*Implements the method of Tharanga et al. 2025, doi:10.1093/bib/bbae607.*). Below
