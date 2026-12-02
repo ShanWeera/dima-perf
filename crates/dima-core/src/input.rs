@@ -1023,19 +1023,15 @@ impl BatchReader {
                 .record(self.next_record)
         };
         if let Some(i) = memchr::memchr(b'\r', body) {
-            // With classic Mac OS line endings (CR only) the whole file is its first line;
-            // elsewhere a CR is a stray character, and turning it into a line break would
-            // split the header.
-            let hint = if line == 1 {
-                "the file probably uses classic Mac OS line endings (CR only); convert them, \
-                 e.g. `tr '\\r' '\\n' < in.fasta > out.fasta`"
-            } else {
-                "remove the stray carriage return (0x0D) from the header, e.g. \
-                 `tr -d '\\r' < in.fasta > out.fasta`"
-            };
+            // A stray character: text with classic Mac OS line endings (CR only) is refused
+            // before any header is read, by its first line (`cr_only_offset`). Turning this
+            // carriage return into a line break would split the header and make its tail a
+            // sequence line, so the hint deletes it.
             return Err(
-                DimaError::input_format(at(i), "carriage return inside a header line")
-                    .with_hint(hint),
+                DimaError::input_format(at(i), "carriage return inside a header line").with_hint(
+                    "remove the stray carriage return (0x0D) from the header, e.g. \
+                     `tr -d '\\r' < in.fasta > out.fasta`",
+                ),
             );
         }
         if let Some(i) = memchr::memchr(0, body) {
@@ -1319,14 +1315,19 @@ mod tests {
         assert!(e.to_string().contains("record 3"), "{e}");
         assert!(e.hint().unwrap().contains("tr -d"), "{e}");
         // A stray carriage return in a first line that ends in a line feed is the header
-        // check's, whatever the header's length.
+        // check's, whatever the header's length; its hint deletes it, because turning it into
+        // a line break would make the rest of the header a sequence line.
         for text in [
             &b">a\rb\nACGT\n"[..],
             b">ab\rcd\nACGT\n",
             b">abcdefgh\rij\nACGT\n",
+            b">s1\r Human\nACGT\n>s2\r Camel\nACGT\n",
         ] {
             let e = check(text, "carriage return inside a header");
-            assert!(e.hint().unwrap().contains("probably uses"), "{e}");
+            let hint = e.hint().unwrap();
+            assert!(hint.contains("stray carriage return"), "{e}");
+            assert!(hint.contains("tr -d '\\r'"), "{e}");
+            assert!(!hint.contains("classic Mac OS"), "{e}");
         }
         let e = check(b">a\x00b\nACGT\n", "NUL byte in a header");
         assert!(e.to_string().contains("record 1"), "{e}");

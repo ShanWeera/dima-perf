@@ -133,13 +133,13 @@ jobs:
       # deploy-pages looks the artifact up once, through the REST API, which can list a
       # just-uploaded artifact only seconds later; it then fails with 'No artifacts named
       # "github-pages" were found' (three dispatched deployments of 1.2.0 in a row). Wait until
-      # the artifact is listed.
+      # the artifact is listed. A failed lookup (the API can answer 5xx) counts as not listed yet.
       - name: Wait until the artifact is listed
         shell: bash
         run: |
           for _ in $(seq 1 30); do
             n=$(gh api "repos/$REPO/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
-              --jq '.total_count')
+              --jq '.total_count' || echo 0)
             if [ "${n:-0}" -ge 1 ]; then exit 0; fi
             sleep 2
           done

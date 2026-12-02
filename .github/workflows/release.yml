@@ -365,7 +365,9 @@ jobs:
             kind: windows
             target: x86_64-pc-windows-msvc
             arch: x86_64
-          # apprun-sha256: SHA-256 of the AppImage's launcher, AppRun (see "Package (Linux)").
+          # SHA-256 checksums of the tools cargo-packager's AppImage step runs (see "Package
+          # (Linux)"): the AppImage's launcher (AppRun), linuxdeploy, and linuxdeploy's AppImage
+          # plugin, which carries appimagetool.
           - name: Linux x86_64
             os: ubuntu-24.04
             kind: linux
@@ -373,6 +375,8 @@ jobs:
             arch: x86_64
             container: quay.io/pypa/manylinux_2_28_x86_64
             apprun-sha256: f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+            linuxdeploy-sha256: e762bea85c8eb0d4b3508d46e5c1f037f717d0f9303ae3b4aafc8b04991fa1ef
+            appimage-plugin-sha256: 992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3
           - name: Linux ARM64
             os: ubuntu-24.04-arm
             kind: linux
@@ -380,6 +384,8 @@ jobs:
             arch: aarch64
             container: quay.io/pypa/manylinux_2_28_aarch64
             apprun-sha256: 072f17c0895a85c490282fe5395c5007e5fc75da727e553b3b8fb680feb11578
+            linuxdeploy-sha256: b12b5cc57bd0921e1f98d73f58aa364503bc1a27f54b7a69fd2870bce7fa2f55
+            appimage-plugin-sha256: 83c292149274965a865dcd44c135cfca8ba28c6b7de3eb628d4b8b5f248af17c
     env:
       VERSION: ${{ needs.version.outputs.version }}
       TARGET: ${{ matrix.target }}
@@ -469,25 +475,46 @@ jobs:
           # cargo-packager keeps the tools of its AppImage step in $XDG_CACHE_HOME/.cargo-packager.
           XDG_CACHE_HOME: ${{ runner.temp }}/cache
           APPRUN_SHA256: ${{ matrix.apprun-sha256 }}
+          LINUXDEPLOY_SHA256: ${{ matrix.linuxdeploy-sha256 }}
+          APPIMAGE_PLUGIN_SHA256: ${{ matrix.appimage-plugin-sha256 }}
         run: |
           # The modes of the files cargo-packager writes and copies into the packages depend on the
           # umask: 022 keeps them readable, and the programs runnable, by everyone.
           umask 022
           sudo apt-get update && sudo apt-get install -y --no-install-recommends libfuse2t64 squashfs-tools
-          # The AppImage starts AppRun, a program everyone must be able to run. cargo-packager
-          # 0.11.8 saves the AppRun it downloads with mode 0764 and copies it as it is (0744, which
-          # only its owner can run); the ARM64 linuxdeploy corrects the mode, the x86_64 one does
-          # not, and appimagetool refuses such an AppDir since late October 2026. cargo-packager
-          # downloads only the tools missing from its cache, so the same file goes there first:
-          # checked against its pinned checksum (that of the AppRun in 1.2.0), with mode 0755.
-          apprun="$XDG_CACHE_HOME/.cargo-packager/AppImage/AppRun-$ARCH"
-          mkdir -p "${apprun%/*}"
-          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-all-errors -o "$apprun" \
-            "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$ARCH"
-          echo "$APPRUN_SHA256  $apprun" | sha256sum -c -
-          chmod 0755 "$apprun"
+          # cargo-packager 0.11.8 downloads the tools of its AppImage step from tags that
+          # upstream moves (linuxdeploy's AppImage plugin from its `continuous` build, rebuilt at
+          # least monthly), unchecked, and only those missing from its cache. So the release puts
+          # pinned files there first, each checked against its checksum, under the names
+          # cargo-packager looks for, with mode 0755: the launcher and linuxdeploy from the URLs
+          # cargo-packager uses, and the plugin from its last tagged build, which never moves.
+          # The AppImage starts AppRun, a program everyone must be able to run: cargo-packager
+          # would save it with mode 0764 and copy it as it is (0744, which only its owner can
+          # run); the ARM64 linuxdeploy corrects the mode, the x86_64 one does not.
+          tools="$XDG_CACHE_HOME/.cargo-packager/AppImage"
+          mkdir -p "$tools"
+          seed() { # seed NAME URL SHA256
+            curl --proto '=https' --tlsv1.2 -sSfL --retry 6 --retry-all-errors --max-time 300 \
+              -o "$tools/$1" "$2"
+            echo "$3  $tools/$1" | sha256sum -c -
+            chmod 0755 "$tools/$1"
+          }
+          seed "AppRun-$ARCH" \
+            "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$ARCH" \
+            "$APPRUN_SHA256"
+          seed "linuxdeploy-$ARCH.AppImage" \
+            "https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy/linuxdeploy-$ARCH.AppImage" \
+            "$LINUXDEPLOY_SHA256"
+          seed linuxdeploy-plugin-appimage.AppImage \
+            "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-$ARCH.AppImage" \
+            "$APPIMAGE_PLUGIN_SHA256"
           cargo packager -p dima-gui --release --formats deb,appimage --target "$TARGET" \
             --out-dir "$PWD/dist-raw"
+          # The tools it ran are those seeded: had it looked for other names, it would have
+          # downloaded more files.
+          seeded=$(printf '%s\n' "AppRun-$ARCH" "linuxdeploy-$ARCH.AppImage" \
+            linuxdeploy-plugin-appimage.AppImage | sort)
+          [ "$(find "$tools" -mindepth 1 -printf '%f\n' | sort)" = "$seeded" ]
           mkdir -p dist
           mv dist-raw/*.AppImage "dist/DiMA-$VERSION-$ARCH.AppImage"
           # Everyone must be able to use the AppImage, whichever appimagetool made it: linuxdeploy

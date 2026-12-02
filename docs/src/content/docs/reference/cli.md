@@ -67,7 +67,7 @@ Every command also takes these options.
 
 #### `-V, --version`
 
-Prints the version (`dima 1.2.1`) and exits with status 0. After a subcommand it names that subcommand: `dima analyze --version` prints `dima-analyze 1.2.1`.
+Prints the version (`dima 1.2.2`) and exits with status 0. After a subcommand it names that subcommand: `dima analyze --version` prints `dima-analyze 1.2.2`.
 
 ## `dima analyze`
 

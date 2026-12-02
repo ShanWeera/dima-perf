@@ -3,8 +3,8 @@
 # directory must be listable and every file readable by everyone, every program (a file its owner
 # may run) must be runnable by everyone, and AppRun, which the AppImage starts first, must be a
 # program everyone can read and run. appimagetool refuses only some of these problems, and only in
-# its builds since late October 2026; the linuxdeploy that cargo-packager runs can fall back to an
-# older appimagetool that checks nothing. The modes are read as the AppImage stores them:
+# its builds since late October 2026 (the release pins an earlier one); the linuxdeploy that
+# cargo-packager runs can fall back to an older appimagetool that checks nothing. The modes are read as the AppImage stores them:
 # unsquashfs (squashfs-tools) restores every one, while the AppImage's own --appimage-extract
 # gives every directory mode 0700. The AppImage itself is run once, to print where its file
 # system starts (--appimage-offset), so the check must run on the AppImage's architecture.
